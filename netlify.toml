@@ -1,0 +1,13 @@
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # VITE_ANTHROPIC_API_KEY must be set in Netlify Dashboard → Site Settings → Environment Variables
+  # NEVER add your actual key here — this file is committed to git
