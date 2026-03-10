@@ -15,6 +15,8 @@ const COLORS = {
   slBlue: "#1565c0",
 };
 
+const MODEL_NAME = "claude-opus-4-6";
+
 const FHIR_MAP = {
   Prescription: { resource: "MedicationRequest", icon: "💊", color: "#00d4c8" },
   "Lab/Diagnosis Report": { resource: "DiagnosticReport", icon: "🔬", color: "#818cf8" },
@@ -56,6 +58,147 @@ function maskPII(value) {
   return value.split(" ").map((w) => w[0] + "*".repeat(Math.max(w.length - 1, 2))).join(" ");
 }
 
+// ─── Confidence Badge ─────────────────────────────────────────────────────────
+function ConfidenceBadge({ level }) {
+  if (!level) return null;
+  const config = {
+    high:       { color: COLORS.green,  bg: "rgba(16,185,129,0.12)", label: "HIGH" },
+    medium:     { color: COLORS.amber,  bg: "rgba(245,158,11,0.12)", label: "MED" },
+    low:        { color: COLORS.red,    bg: "rgba(255,77,106,0.12)", label: "LOW" },
+    unreadable: { color: "#94a3b8",     bg: "rgba(148,163,184,0.12)", label: "N/A" },
+  };
+  const c = config[level.toLowerCase()] || config.medium;
+  return (
+    <span style={{
+      padding: "2px 7px", borderRadius: "4px", fontSize: "9px", fontFamily: "monospace",
+      letterSpacing: "1px", fontWeight: "700", color: c.color, background: c.bg,
+      border: `1px solid ${c.color}40`, marginLeft: "6px", flexShrink: 0,
+    }}>{c.label}</span>
+  );
+}
+
+// ─── Data Transparency Panel ──────────────────────────────────────────────────
+function TransparencyPanel({ apiInfo, isOpen, onToggle }) {
+  if (!apiInfo) return null;
+
+  const b64Preview = apiInfo.b64Preview;
+  const hasMedia = !!b64Preview;
+
+  return (
+    <div style={{
+      background: COLORS.navyMid, border: `1px solid ${COLORS.border}`,
+      borderRadius: "12px", marginBottom: "16px", overflow: "hidden",
+    }}>
+      {/* Toggle Header */}
+      <button
+        onClick={onToggle}
+        style={{
+          width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "14px 20px", background: "transparent", border: "none", cursor: "pointer",
+          color: COLORS.white, textAlign: "left",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <span style={{ fontSize: "14px" }}>🔍</span>
+          <span style={{ fontFamily: "monospace", fontSize: "11px", color: COLORS.teal, letterSpacing: "2px" }}>
+            WHAT WAS SENT TO THE API?
+          </span>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span style={{
+            fontSize: "9px", fontFamily: "monospace", color: COLORS.tealDim,
+            padding: "2px 8px", border: `1px solid ${COLORS.tealDim}40`, borderRadius: "4px",
+          }}>DATA TRANSPARENCY</span>
+          <span style={{ color: COLORS.teal, fontSize: "16px", lineHeight: 1 }}>
+            {isOpen ? "▲" : "▼"}
+          </span>
+        </div>
+      </button>
+
+      {/* Collapsible Body */}
+      {isOpen && (
+        <div style={{ padding: "0 20px 20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div style={{ height: "1px", background: COLORS.border, marginBottom: "2px" }} />
+
+          {/* Privacy Note */}
+          <div style={{
+            padding: "10px 14px", borderRadius: "8px",
+            background: "rgba(0,212,200,0.07)", border: `1px solid rgba(0,212,200,0.2)`,
+            fontSize: "12px", color: COLORS.tealDim, lineHeight: "1.6",
+          }}>
+            🔒 <strong style={{ color: COLORS.teal }}>No data is stored by SidLabs.</strong> This request was sent
+            directly from your browser to Anthropic's API. No server, proxy, or third party received this document.
+          </div>
+
+          {/* Metadata Grid */}
+          <div style={{
+            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px",
+          }}>
+            {[
+              { label: "FILENAME",    value: apiInfo.filename },
+              { label: "FILE TYPE",   value: apiInfo.fileType || "unknown" },
+              { label: "MODEL USED",  value: apiInfo.model },
+              { label: "REQUEST TIME", value: new Date(apiInfo.requestTime).toLocaleString("en-US", { hour12: false }) },
+              apiInfo.inputTokens  != null && { label: "INPUT TOKENS",  value: apiInfo.inputTokens.toLocaleString() },
+              apiInfo.outputTokens != null && { label: "OUTPUT TOKENS", value: apiInfo.outputTokens.toLocaleString() },
+            ].filter(Boolean).map((item) => (
+              <div key={item.label} style={{
+                padding: "10px 14px", background: COLORS.navyLight, borderRadius: "8px",
+                border: `1px solid ${COLORS.border}`,
+              }}>
+                <div style={{ fontSize: "9px", fontFamily: "monospace", color: COLORS.teal, letterSpacing: "1.5px", marginBottom: "4px" }}>
+                  {item.label}
+                </div>
+                <div style={{ fontSize: "13px", color: COLORS.white, fontWeight: "600", wordBreak: "break-all" }}>
+                  {item.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Payload Preview */}
+          <div>
+            <div style={{ fontSize: "9px", fontFamily: "monospace", color: COLORS.teal, letterSpacing: "1.5px", marginBottom: "8px" }}>
+              CONTENT TRANSMITTED
+            </div>
+            <div style={{
+              background: "#050b14", border: `1px solid ${COLORS.border}`, borderRadius: "8px",
+              padding: "14px", fontFamily: "monospace", fontSize: "11px", color: "#7dd3d0",
+              lineHeight: "1.7", overflowX: "auto", maxHeight: "200px", overflowY: "auto",
+              whiteSpace: "pre-wrap", wordBreak: "break-all",
+            }}>
+              {hasMedia ? (
+                <>
+                  <span style={{ color: COLORS.whiteOff }}>// User message (multipart):{"\n"}</span>
+                  <span style={{ color: "#818cf8" }}>[1] </span>
+                  <span style={{ color: COLORS.amber }}>{apiInfo.contentType === "image" ? "image/base64" : "document/base64"}</span>
+                  {"  "}
+                  <span style={{ color: "#94a3b8" }}>· {apiInfo.mediaType} · {apiInfo.fileSizeKB} KB{"\n"}</span>
+                  <span style={{ color: "#94a3b8" }}>    {b64Preview}<span style={{ color: "#475569" }}>…  [base64 encoded, full content not shown for brevity]</span></span>
+                  {"\n"}
+                  <span style={{ color: "#818cf8" }}>[2] </span>
+                  <span style={{ color: COLORS.green }}>text</span>{"  "}
+                  <span style={{ color: "#94a3b8" }}>"{apiInfo.textPrompt}"</span>
+                  {"\n\n"}
+                  <span style={{ color: COLORS.whiteOff }}>// System prompt:{"\n"}</span>
+                  <span style={{ color: "#94a3b8" }}>{apiInfo.systemPromptPreview}</span>
+                  <span style={{ color: "#475569" }}>… [truncated]</span>
+                </>
+              ) : (
+                <>
+                  <span style={{ color: COLORS.whiteOff }}>// User message (text only):{"\n"}</span>
+                  <span style={{ color: "#94a3b8" }}>{apiInfo.textContent}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Consent Banner ───────────────────────────────────────────────────────────
 function ConsentBanner({ onAccept, onDecline }) {
   return (
     <div style={{
@@ -101,6 +244,7 @@ function ConsentBanner({ onAccept, onDecline }) {
   );
 }
 
+// ─── Audit Trail ──────────────────────────────────────────────────────────────
 function AuditTrail({ entries }) {
   if (!entries.length) return null;
   return (
@@ -127,6 +271,7 @@ function AuditTrail({ entries }) {
   );
 }
 
+// ─── FHIR Badge ───────────────────────────────────────────────────────────────
 function FHIRBadge({ docType }) {
   const info = FHIR_MAP[docType];
   if (!info) return null;
@@ -144,7 +289,8 @@ function FHIRBadge({ docType }) {
   );
 }
 
-function ResultTable({ data, docType, showPII }) {
+// ─── Result Table ─────────────────────────────────────────────────────────────
+function ResultTable({ data, confidenceData, docType, showPII }) {
   const sections = SECTION_FIELDS[docType] || [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -161,25 +307,28 @@ function ResultTable({ data, docType, showPII }) {
               const isPII = PII_FIELDS.includes(field);
               const display = isPII && !showPII ? maskPII(raw) : raw;
               const isFlagged = field === "Flag" && raw && raw !== "—" && raw.toUpperCase() !== "NORMAL";
+              const isUnreadable = raw.toLowerCase() === "unreadable";
+              const confidence = confidenceData?.[field];
               return (
                 <div key={field} style={{
                   display: "flex", alignItems: "flex-start",
-                  background: isFlagged ? "rgba(255,77,106,0.06)" : "transparent",
+                  background: isFlagged ? "rgba(255,77,106,0.06)" : isUnreadable ? "rgba(148,163,184,0.04)" : "transparent",
                   borderRadius: "6px", overflow: "hidden",
                 }}>
                   <div style={{ flex: "0 0 200px", padding: "9px 14px", fontSize: "12px", color: COLORS.whiteOff }}>{field}</div>
                   <div style={{
                     flex: 1, padding: "9px 14px", fontSize: "13px",
-                    color: isFlagged ? COLORS.red : isPII && !showPII ? COLORS.tealDim : COLORS.white,
+                    color: isUnreadable ? "#94a3b8" : isFlagged ? COLORS.red : isPII && !showPII ? COLORS.tealDim : COLORS.white,
                     fontFamily: isPII && !showPII ? "monospace" : "inherit",
                     borderLeft: `1px solid ${COLORS.border}`,
-                    display: "flex", alignItems: "center", gap: "8px",
+                    display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap",
                   }}>
-                    {display}
-                    {isPII && !showPII && raw !== "—" && (
+                    {isUnreadable ? <em style={{ fontSize: "12px" }}>unreadable</em> : display}
+                    {isPII && !showPII && raw !== "—" && !isUnreadable && (
                       <span style={{ fontSize: "9px", color: COLORS.tealDim, fontFamily: "monospace", letterSpacing: "1px" }}>PII MASKED</span>
                     )}
                     {isFlagged && <span style={{ fontSize: "9px", color: COLORS.red, fontFamily: "monospace", letterSpacing: "1px" }}>⚠ FLAGGED</span>}
+                    {confidence && <ConfidenceBadge level={isUnreadable ? "unreadable" : confidence} />}
                   </div>
                 </div>
               );
@@ -191,12 +340,11 @@ function ResultTable({ data, docType, showPII }) {
   );
 }
 
+// ─── Footer ───────────────────────────────────────────────────────────────────
 function SidLabsFooter() {
   return (
     <footer style={{ background: "#ffffff", borderTop: "1px solid #e8edf2", marginTop: "0" }}>
-      {/* Main footer columns */}
       <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "48px 32px 32px", display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: "40px" }}>
-        {/* Brand column */}
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
             <img src="/sidlabs-logo.png" alt="SidLabs" style={{ width: "32px", height: "32px", borderRadius: "7px" }} />
@@ -219,8 +367,6 @@ function SidLabsFooter() {
             ))}
           </div>
         </div>
-
-        {/* Menu */}
         <div>
           <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "16px" }}>Menu</div>
           {["The Founder's Essentials", "Alignments", "Our Process", "Pricing", "Case Studies", "News Room"].map((item) => (
@@ -233,8 +379,6 @@ function SidLabsFooter() {
             >{item}</a>
           ))}
         </div>
-
-        {/* Company */}
         <div>
           <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "16px" }}>Company</div>
           {["About Us", "Careers"].map((item) => (
@@ -247,8 +391,6 @@ function SidLabsFooter() {
             >{item}</a>
           ))}
         </div>
-
-        {/* Legal */}
         <div>
           <div style={{ fontSize: "12px", fontWeight: "700", color: "#0f172a", letterSpacing: "1px", textTransform: "uppercase", marginBottom: "16px" }}>Legal</div>
           {["Privacy Policy"].map((item) => (
@@ -262,8 +404,6 @@ function SidLabsFooter() {
           ))}
         </div>
       </div>
-
-      {/* Bottom bar */}
       <div style={{ borderTop: "1px solid #e8edf2", padding: "18px 32px" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ fontSize: "12px", color: "#0f172a", fontWeight: "600", marginBottom: "6px" }}>
@@ -291,6 +431,7 @@ function SidLabsFooter() {
   );
 }
 
+// ─── Main App ─────────────────────────────────────────────────────────────────
 export default function App() {
   const [consented, setConsented] = useState(false);
   const [showConsent, setShowConsent] = useState(false);
@@ -298,11 +439,14 @@ export default function App() {
   const [filePreview, setFilePreview] = useState(null);
   const [docType, setDocType] = useState(null);
   const [extractedData, setExtractedData] = useState(null);
+  const [confidenceData, setConfidenceData] = useState({});
   const [loading, setLoading] = useState(false);
   const [showPII, setShowPII] = useState(false);
   const [auditLog, setAuditLog] = useState([]);
   const [error, setError] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+  const [apiInfo, setApiInfo] = useState(null);
+  const [showTransparency, setShowTransparency] = useState(false);
   const fileRef = useRef();
 
   const addAudit = useCallback((action, dType) => {
@@ -315,6 +459,7 @@ export default function App() {
     if (!consented) { setShowConsent(true); return; }
     if (!f) return;
     setFile(f); setExtractedData(null); setDocType(null); setError(null);
+    setApiInfo(null); setShowTransparency(false); setConfidenceData({});
     addAudit(`File selected: ${f.name} (${(f.size / 1024).toFixed(1)} KB)`, "—");
     if (f.type.startsWith("image/")) {
       const reader = new FileReader();
@@ -325,8 +470,9 @@ export default function App() {
 
   const processDocument = async () => {
     if (!file) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setApiInfo(null); setShowTransparency(false);
     addAudit("Processing initiated — sending to Claude Vision API", "—");
+
     try {
       const toBase64 = (f) => new Promise((res, rej) => {
         const r = new FileReader();
@@ -334,37 +480,109 @@ export default function App() {
         r.onerror = rej;
         r.readAsDataURL(f);
       });
+
       const isImage = file.type.startsWith("image/");
       const isPDF = file.type === "application/pdf";
       const b64 = await toBase64(file);
 
-      const systemPrompt = `You are a HIPAA and GDPR-compliant medical document OCR processor following FHIR R4 standards.
-Analyze the provided document and:
-1. Identify the document type as exactly one of: "Prescription", "Lab/Diagnosis Report", "Medical History", "Insurance/Claim Form"
-2. Extract all relevant fields.
+      // ── Improved System Prompt (Change 2) ──────────────────────────────────
+      const systemPrompt = `You are an expert medical document OCR specialist with deep knowledge of clinical documentation, medical terminology, and healthcare data standards (HIPAA, GDPR, FHIR R4).
 
-For Prescription extract: Patient Name, Date of Birth, Patient ID, Doctor Name, License No., Clinic/Hospital, Drug Name, Dosage, Frequency, Duration, Refills, Prescription Date, Expiry Date, Notes
-For Lab/Diagnosis Report extract: Patient Name, Date of Birth, Patient ID, Doctor Name, Department, Test Name, Result Value, Reference Range, Flag, Units, Report Date, Lab Name, Accession No.
-For Medical History extract: Patient Name, Date of Birth, Blood Type, Diagnosis, ICD-10 Code, Onset Date, Status, Current Medications, Dosage, Prescribing Doctor, Allergen, Reaction, Severity
-For Insurance/Claim Form extract: Member Name, Member ID, Group No., Plan Type, Provider Name, NPI No., Facility, Claim No., Service Date, Procedure Code, Diagnosis Code, Billed Amount, Allowed Amount, Copay, Status
+Your task is to carefully extract structured data from medical documents with maximum accuracy. Follow these instructions precisely:
 
-Return ONLY valid JSON, no markdown, no preamble:
-{"documentType":"<type>","fields":{"<field>":"<value>"}}`;
+## DOCUMENT HANDLING GUIDELINES
+
+**Handwritten Text:**
+- Read handwritten content carefully, considering common medical shorthand and abbreviations
+- Use context clues from surrounding text to infer ambiguous characters
+- Common medical abbreviations to resolve: Rx (prescription), Dx (diagnosis), Hx (history), Sx (symptoms), Tx (treatment), prn (as needed), bid (twice daily), tid (three times daily), qid (four times daily), qd/od (once daily), ac (before meals), pc (after meals), hs (at bedtime), NPO (nothing by mouth), SOB (shortness of breath), HTN (hypertension), DM (diabetes mellitus), CAD (coronary artery disease)
+
+**Poor Scan Quality / Low Contrast:**
+- Attempt extraction even if image quality is degraded
+- Use surrounding context and document structure to infer partially visible text
+- Flag fields as "low" confidence when text is unclear due to scan quality
+
+**Multi-Page PDFs:**
+- Treat the entire document as a single record
+- Synthesize information from all pages into the structured fields
+- If the same field appears on multiple pages, use the most complete/recent value
+
+**Field Extraction Rules:**
+- Return ONLY the raw value — no units in value fields unless the schema field is specifically for units
+- Normalize dates to MM/DD/YYYY format where possible
+- If a field is genuinely not present in the document, return "—"
+- If a field is present but cannot be read clearly due to image quality or handwriting, return "unreadable"
+- NEVER guess or fabricate values — accuracy is critical in medical contexts
+
+## DOCUMENT TYPES & FIELDS
+
+Identify the document type as EXACTLY ONE of:
+- "Prescription"
+- "Lab/Diagnosis Report"
+- "Medical History"
+- "Insurance/Claim Form"
+
+**Prescription fields:** Patient Name, Date of Birth, Patient ID, Doctor Name, License No., Clinic/Hospital, Drug Name, Dosage, Frequency, Duration, Refills, Prescription Date, Expiry Date, Notes
+
+**Lab/Diagnosis Report fields:** Patient Name, Date of Birth, Patient ID, Doctor Name, Department, Test Name, Result Value, Reference Range, Flag, Units, Report Date, Lab Name, Accession No.
+
+**Medical History fields:** Patient Name, Date of Birth, Blood Type, Diagnosis, ICD-10 Code, Onset Date, Status, Current Medications, Dosage, Prescribing Doctor, Allergen, Reaction, Severity
+
+**Insurance/Claim Form fields:** Member Name, Member ID, Group No., Plan Type, Provider Name, NPI No., Facility, Claim No., Service Date, Procedure Code, Diagnosis Code, Billed Amount, Allowed Amount, Copay, Status
+
+## CONFIDENCE SCORING
+
+For every extracted field, assign a confidence level:
+- **"high"** — text is clearly legible, unambiguous, and matches expected format
+- **"medium"** — text is mostly legible but has minor uncertainty (e.g., a character could be misread)
+- **"low"** — text is difficult to read due to handwriting, scan quality, or ambiguity; value is best attempt
+- Use **"unreadable"** as the value (not confidence) when the field cannot be extracted at all
+
+## OUTPUT FORMAT
+
+Return ONLY valid JSON with NO markdown, NO preamble, NO explanation:
+{"documentType":"<type>","fields":{"<field_name>":{"value":"<extracted value or unreadable>","confidence":"<high|medium|low>"}}}`;
+
+      const textPrompt = "Please extract all medical data from this document following the system instructions. Assess confidence for each field carefully.";
 
       let messageContent;
       if (isImage) {
         messageContent = [
           { type: "image", source: { type: "base64", media_type: file.type, data: b64 } },
-          { type: "text", text: "Extract all medical data from this document." }
+          { type: "text", text: textPrompt },
         ];
       } else if (isPDF) {
         messageContent = [
           { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } },
-          { type: "text", text: "Extract all medical data from this document." }
+          { type: "text", text: textPrompt },
         ];
       } else {
-        messageContent = [{ type: "text", text: `Medical document: "${file.name}". Generate a realistic demo extraction. Pick the most appropriate document type from the filename.` }];
+        messageContent = [{
+          type: "text",
+          text: `Medical document: "${file.name}". Generate a realistic demo extraction with confidence scores for each field. Pick the most appropriate document type from the filename.`,
+        }];
       }
+
+      // ── Capture API request info for transparency panel ────────────────────
+      const requestTimestamp = new Date().toISOString();
+      const fileSizeKB = (b64.length * 0.75 / 1024).toFixed(1);
+      const hasMedia = isImage || isPDF;
+
+      setApiInfo({
+        filename: file.name,
+        fileType: file.type || "text/plain",
+        model: MODEL_NAME,
+        requestTime: requestTimestamp,
+        b64Preview: hasMedia ? b64.substring(0, 80) : null,
+        contentType: isImage ? "image" : isPDF ? "document" : "text",
+        mediaType: file.type,
+        fileSizeKB,
+        textPrompt,
+        textContent: !hasMedia ? messageContent[0].text : null,
+        systemPromptPreview: systemPrompt.substring(0, 200),
+        inputTokens: null,
+        outputTokens: null,
+      });
 
       // API key is injected at build time via Vite env variable - never hardcoded
       const apiKey = import.meta.env.VITE_ANTHROPIC_API_KEY;
@@ -379,8 +597,8 @@ Return ONLY valid JSON, no markdown, no preamble:
           "anthropic-dangerous-direct-browser-access": "true",
         },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 1000,
+          model: MODEL_NAME,
+          max_tokens: 2000,
           system: systemPrompt,
           messages: [{ role: "user", content: messageContent }],
         }),
@@ -388,14 +606,38 @@ Return ONLY valid JSON, no markdown, no preamble:
 
       const result = await response.json();
       if (result.error) throw new Error(result.error.message);
+
+      // ── Update token counts in transparency panel ──────────────────────────
+      const usage = result.usage || {};
+      setApiInfo((prev) => ({
+        ...prev,
+        inputTokens: usage.input_tokens ?? null,
+        outputTokens: usage.output_tokens ?? null,
+      }));
+
       const text = result.content?.map((c) => c.text || "").join("") || "";
       const clean = text.replace(/```json|```/g, "").trim();
       const parsed = JSON.parse(clean);
+
+      // ── Parse new confidence-aware field format ────────────────────────────
       const fields = {};
-      Object.entries(parsed.fields || {}).forEach(([k, v]) => { fields[k] = v || "—"; });
+      const scores = {};
+      Object.entries(parsed.fields || {}).forEach(([k, v]) => {
+        if (v && typeof v === "object") {
+          fields[k] = v.value || "—";
+          scores[k] = v.confidence || "medium";
+        } else {
+          // Fallback for plain string values (backwards compatibility)
+          fields[k] = v || "—";
+          scores[k] = "medium";
+        }
+      });
+
       setDocType(parsed.documentType);
       setExtractedData(fields);
+      setConfidenceData(scores);
       addAudit(`Extraction complete — ${Object.keys(fields).length} fields captured`, parsed.documentType);
+
     } catch (err) {
       setError(err.message || "Extraction failed. Please check the file and try again.");
       addAudit("ERROR: Extraction failed", "—");
@@ -420,6 +662,8 @@ Return ONLY valid JSON, no markdown, no preamble:
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
         .fade-in { animation: fadeIn 0.3s ease forwards; }
+        .transparency-toggle { transition: background 0.15s; }
+        .transparency-toggle:hover { background: rgba(0,212,200,0.05) !important; }
       `}</style>
 
       {showConsent && !consented && (
@@ -542,7 +786,13 @@ Return ONLY valid JSON, no markdown, no preamble:
                     ? <><span style={{ display: "inline-block", animation: "spin 0.8s linear infinite" }}>⟳</span> Extracting…</>
                     : "⚡ Extract Data"}
                 </button>
-                <button onClick={() => { setFile(null); setFilePreview(null); setExtractedData(null); setDocType(null); addAudit("Session cleared by user", "—"); }}
+                <button onClick={() => {
+                  setFile(null); setFilePreview(null); setExtractedData(null); setDocType(null);
+                  setApiInfo(null); setShowTransparency(false); setConfidenceData({});
+                  // Reset the hidden file input so the same file can be re-selected after Clear
+                  if (fileRef.current) fileRef.current.value = "";
+                  addAudit("Session cleared by user", "—");
+                }}
                   className="btn" style={{
                     padding: "13px 20px", background: "transparent", color: COLORS.whiteOff,
                     border: `1px solid ${COLORS.border}`, borderRadius: "10px", fontSize: "13px",
@@ -579,22 +829,49 @@ Return ONLY valid JSON, no markdown, no preamble:
             {extractedData && docType && (
               <div className="fade-in" style={{
                 background: COLORS.navyMid, border: `1px solid ${COLORS.border}`,
-                borderRadius: "14px", padding: "28px", marginBottom: "8px",
+                borderRadius: "14px", padding: "28px", marginBottom: "16px",
               }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: "24px", gap: "12px", flexWrap: "wrap" }}>
                   <div>
                     <div style={{ fontSize: "16px", fontWeight: "700", marginBottom: "8px" }}>{docType}</div>
                     <FHIRBadge docType={docType} />
                   </div>
-                  <div style={{
-                    padding: "6px 14px", borderRadius: "8px",
-                    background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.3)",
-                    fontSize: "11px", color: COLORS.green, fontFamily: "monospace", alignSelf: "flex-start",
-                  }}>
-                    {Object.values(extractedData).filter(v => v && v !== "—").length} FIELDS EXTRACTED
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    {/* Confidence legend */}
+                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      {[
+                        { label: "HIGH", color: COLORS.green },
+                        { label: "MED", color: COLORS.amber },
+                        { label: "LOW", color: COLORS.red },
+                      ].map(({ label, color }) => (
+                        <span key={label} style={{
+                          padding: "2px 6px", borderRadius: "4px", fontSize: "9px", fontFamily: "monospace",
+                          color, background: `${color}15`, border: `1px solid ${color}40`, letterSpacing: "1px",
+                        }}>{label}</span>
+                      ))}
+                      <span style={{ fontSize: "10px", color: COLORS.whiteOff, marginLeft: "2px" }}>confidence</span>
+                    </div>
+                    <div style={{
+                      padding: "6px 14px", borderRadius: "8px",
+                      background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.3)",
+                      fontSize: "11px", color: COLORS.green, fontFamily: "monospace",
+                    }}>
+                      {Object.values(extractedData).filter(v => v && v !== "—" && v !== "unreadable").length} FIELDS EXTRACTED
+                    </div>
                   </div>
                 </div>
-                <ResultTable data={extractedData} docType={docType} showPII={showPII} />
+                <ResultTable data={extractedData} confidenceData={confidenceData} docType={docType} showPII={showPII} />
+              </div>
+            )}
+
+            {/* Data Transparency Panel */}
+            {apiInfo && (
+              <div className="fade-in">
+                <TransparencyPanel
+                  apiInfo={apiInfo}
+                  isOpen={showTransparency}
+                  onToggle={() => setShowTransparency((v) => !v)}
+                />
               </div>
             )}
 
